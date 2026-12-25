@@ -5,8 +5,17 @@ import time
 import logging
 from email.message import EmailMessage
 import db
+import json
+import urllib.request
 
 def deliver(item):
+    if os.getenv("MAIL_PROVIDER", "brevo") == "brevo":
+        payload = {"sender": {"email": os.environ["MAIL_FROM"]}, "to": [{"email": os.environ["MAIL_TO"]}], "subject": "LinkBox: nuevo enlace", "textContent": item["url"]}
+        request = urllib.request.Request("https://api.brevo.com/v3/smtp/email", data=json.dumps(payload).encode(), headers={"api-key": os.environ["BREVO_API_KEY"], "Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if response.status != 201:
+                raise RuntimeError("Email provider did not accept message")
+        return
     msg = EmailMessage()
     msg["From"] = os.environ["SMTP_USER"]
     msg["To"] = os.environ["MAIL_TO"]
