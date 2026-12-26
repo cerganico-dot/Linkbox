@@ -9,7 +9,38 @@ from fastapi.security import HTTPBasicCredentials
 import db
 from linkbox_core import authorized, extract_links
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+import asyncio
+from contextlib import asynccontextmanager
+from starlette.concurrency import run_in_threadpool
+import logging
+import mailer
+
+async def queue_loop():
+    while True:
+        try:
+            if not await run_in_threadpool(mailer.process_one):
+                await asyncio.sleep(15)
+        except Exception:
+            logging.warning("Queue temporarily unavailable")
+            await asyncio.sleep(30)
+
+@asynccontextmanager
+async def lifespan(app):
+    await run_in_threadpool(db.init)
+    task = None
+    if all(os.getenv(k) for k in ("BREVO_API_KEY", "MAIL_FROM", "MAIL_TO")) and os.getenv("MAIL_PROVIDER", "brevo") == "brevo":
+        task = asyncio.create_task(queue_loop())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 basic = HTTPBasic()
 
 @app.get("/health")
